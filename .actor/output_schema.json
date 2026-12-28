@@ -9,6 +9,12 @@
       "title": "Swiggy restaurant records",
       "description": "Clean dataset items containing public Swiggy restaurant listing, delivery, pricing, rating, offer, location, and URL data.",
       "template": "{{links.apiDefaultDatasetUrl}}/items"
+    },
+    "summary": {
+      "type": "string",
+      "title": "Run summary and search coverage",
+      "description": "Restaurants checked and saved, filters with no matches, spending limits and any interrupted pages.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
     }
   }
 }

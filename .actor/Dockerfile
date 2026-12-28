@@ -1,9 +1,9 @@
-FROM apify/actor-node-playwright-chrome:20
+FROM apify/actor-node:24-slim
 
 COPY package*.json ./
-RUN npm ci --include=dev
+RUN npm ci --include=dev --no-fund --no-audit
 
 COPY . ./
 RUN npm run build
 
-CMD ["npm", "start"]
+CMD ["node", "dist/main.js"]

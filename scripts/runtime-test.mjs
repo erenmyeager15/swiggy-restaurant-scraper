@@ -18,20 +18,82 @@ const cards = [
   { info: { id: '1', name: 'Pizza A', locality: 'HSR', cuisines: ['Pizza'] } },
   { info: { id: '2', name: 'Pizza B', locality: 'Whitefield', cuisines: ['Pizza'] } },
 ];
-pool.intercept({ path: path(null) }).reply(200, { data: { cards, pageOffset: { nextOffset: 'next' } } });
-pool.intercept({ path: path('next') }).reply(200, { data: { cards, pageOffset: { nextOffset: 'more' } } });
-const rows = [];
-const values = new Map();
+const first = (items = cards, nextOffset) => ({ data: { cards: items, pageOffset: { nextOffset } } });
+const base = { cities: ['Bangalore'], cuisines: [], maxResults: 10, proxyConfiguration: { useApifyProxy: false } };
+const receipt = { chargedCount: 1, eventChargeLimitReached: false };
+let tests = 0;
 Actor.main = async (fn) => fn();
-Actor.getInput = async () => ({ cities: ['Bangalore', 'Bengaluru'], localities: ['HSR', 'Whitefield'], cuisines: [], maxResults: 10, proxyConfiguration: { useApifyProxy: false } });
-Actor.pushData = async (row) => { rows.push(row); return { chargedCount: 1, eventChargeLimitReached: false }; };
-Actor.setValue = async (key, value) => { values.set(key, value); };
-try {
-  await import('../dist/main.js');
-  assert.equal(rows.length, 2);
-  assert.deepEqual(rows.map((row) => row.searchLocality), ['HSR', 'Whitefield']);
-  assert.equal(values.get('OUTPUT').pagesFetched, 2);
-  assert.deepEqual(values.get('OUTPUT').stopReasons, ['repeated_page']);
+async function check({ input = {}, responses = [], capped = false, paid = true, push, error, expected, saves = 0, proxy } = {}) {
+  const rows = [];
+  let summary, status;
+  for (const [offset, code, body] of responses) pool.intercept({ path: path(offset) }).reply(code, body);
+  Actor.getInput = async () => ({ ...base, ...input });
+  Actor.createProxyConfiguration = proxy ?? (async () => undefined);
+  Actor.getChargingManager = () => ({
+    isPayPerEvent: paid,
+    isEventChargeLimitReached: (event) => { assert.equal(event, 'restaurant-scraped'); return capped; },
+  });
+  Actor.pushData = async (row, event) => {
+    assert.equal(event, 'restaurant-scraped');
+    rows.push(row);
+    return push ? push(row) : receipt;
+  };
+  Actor.setValue = async (key, value) => { assert.equal(key, 'OUTPUT'); summary = value; };
+  Actor.setStatusMessage = async (message) => { status = message; };
+  const execution = import('../dist/main.js?scenario=' + (++tests));
+  if (error) await assert.rejects(execution, error);
+  else await execution;
   agent.assertNoPendingInterceptors();
-  console.log('Runtime check passed: locality OR filtering, city alias deduplication, repeated-page stop and OUTPUT summary.');
+  assert.equal(rows.length, saves);
+  assert.equal(new Set(rows.map((row) => row.restaurantId)).size, rows.length);
+  if (expected) {
+    assert.equal(summary.outcome, expected);
+    assert.equal(status, summary.message);
+    assert.equal(summary.savedCount, saves);
+  }
+  return { rows, summary };
+}
+
+try {
+  const repeated = await check({
+    input: { cities: ['Bangalore', 'Bengaluru'], localities: ['HSR', 'Whitefield'] },
+    responses: [[null, 200, first(cards, 'next')], ['next', 200, first(cards, 'more')]],
+    saves: 2, expected: 'partial',
+  });
+  assert.deepEqual(repeated.rows.map((row) => row.searchLocality), ['HSR', 'Whitefield']);
+  assert.equal(repeated.summary.pagesFetched, 2);
+  assert.equal(repeated.summary.candidatesChecked, 2);
+  assert.deepEqual(repeated.summary.stopReasons, ['repeated_page']);
+  for (const input of [{ localities: ['Other area'] }, { cuisines: ['Sushi'] }]) {
+    const { summary } = await check({ input, responses: [[null, 200, first()]], expected: 'no_matches' });
+    assert.equal(summary.candidatesChecked, 2);
+    assert.equal(summary.partial, false);
+    assert.equal(summary.requestedLimitReached, false);
+  }
+  for (const [code, body, reason] of [
+    [403, 'denied', 'http_403'], [429, 'limited', 'http_429'], [302, '', 'http_302'],
+    [200, '<html>blocked</html>', 'unexpected_html'], [200, first([]), 'invalid_listing'],
+    [200, { ...first(), statusCode: 1 }, 'source_error'],
+    [200, first([{ info: { name: 'Sale', id: 42 } }]), 'invalid_listing'],
+  ]) {
+    const { summary } = await check({ responses: [[null, code, body]], expected: 'source_error', error: /Bangalore, page 1/ });
+    assert.deepEqual(summary.failedPage, { city: 'Bangalore', page: 1, reason });
+  }
+  const later = await check({
+    responses: [[null, 200, first(cards, 'more')], ['more', 503, 'down'], ['more', 503, 'down']],
+    saves: 2, expected: 'partial',
+  });
+  assert.equal(later.summary.failedPage.reason, 'http_503');
+  assert.equal(later.summary.partial, true);
+  assert.equal(later.summary.requestedLimitReached, false);
+  await check({ responses: [[null, 502, 'gateway'], [null, 200, first()]], saves: 2, expected: 'source_end' });
+  await check({ input: { maxResults: 1 }, responses: [[null, 200, first()]], saves: 1, expected: 'limit_reached' });
+  await check({ capped: true, expected: 'spending_limit', proxy: async () => assert.fail('No proxy needed') });
+  await check({ responses: [[null, 200, first()]], push: () => ({ ...receipt, eventChargeLimitReached: true }), saves: 1, expected: 'spending_limit' });
+  await check({ responses: [[null, 200, first()]], paid: false, push: () => ({ ...receipt, chargedCount: 0 }), saves: 2, expected: 'source_end' });
+  await check({ responses: [[null, 200, first()]], push: () => ({ ...receipt, chargedCount: 0 }), saves: 1, error: /confirm the restaurant charge/ });
+  await check({ responses: [[null, 200, first()]], push: () => { throw new Error('write interrupted'); }, saves: 1, error: /write interrupted/ });
+  await check({ input: { proxyConfiguration: { useApifyProxy: true } }, error: /initialize the selected proxy/, expected: 'source_error' });
+  await check({ input: { cities: ['Bangalore', 'Unknown'] }, error: /Unsupported/ });
+  console.log(tests + ' offline Actor scenarios passed.');
 } finally { await agent.close(); }

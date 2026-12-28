@@ -4,7 +4,7 @@ Scrape public Swiggy restaurant listing data by city, locality, and cuisine. Thi
 
 For the first run, start with one city, one cuisine such as `pizza`, `maxResults` set to `1`, and the recommended India residential proxy enabled. Inspect that record, then increase the limit.
 
-It is designed for food delivery research, restaurant market analysis, competitor monitoring, pricing intelligence, and local restaurant discovery datasets. The scraper uses Swiggy's public web JSON responses with optional Apify Proxy routing, retries, and random waits for stable public listing collection.
+Use the results for restaurant market research, menu category comparisons, pricing analysis and competitor monitoring. The collector reads Swiggy listing JSON. It can retry a temporary network error or incomplete response once. It stops on HTTP 403, HTTP 429 or unexpected HTML.
 
 This independent Actor extracts public business listing facts only. It is not an official Swiggy API and does not collect accounts, orders, customer data, private partner-dashboard data, hidden contacts, or personal profiles.
 
@@ -58,12 +58,29 @@ Tiny test input:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `cities` | array | yes | `["Bangalore"]` | Cities to scrape. Use one city for tests. |
-| `localities` | array | no | `[]` | Optional areas within the city. Leave empty to search the city page. |
-| `cuisines` | array | no | `["pizza"]` | Cuisine filters such as pizza, Chinese, North Indian, Biryani, or South Indian. |
+| `cities` | array | yes | `["Bangalore"]` | Search the listed cities in order until the combined limit is reached. |
+| `localities` | array | no | `[]` | Match any area phrase against the locality, area, slug or restaurant name. |
+| `cuisines` | array | no | `["pizza"]` | Match any cuisine phrase against cuisine labels or the restaurant name. Set this to `[]` for all cuisines. |
 | `sortBy` | string | no | `RELEVANCE` | Preferred result sorting when Swiggy exposes sorting controls. |
 | `maxResults` | integer | no | `1` | Maximum unique restaurant records to save. Start with one result. |
 | `proxyConfiguration` | object | no | India residential | Proxy settings recommended for regional access. |
+
+Supported cities include Bangalore (Bengaluru), Mumbai (Bombay), Delhi (New Delhi), Delhi NCR, Gurgaon (Gurugram), Pune, Hyderabad, Chennai (Madras), Kolkata (Calcutta), Ahmedabad, Jaipur, Lucknow, Chandigarh and Kochi (Cochin). Delhi NCR and Gurgaon share the same search point. The Actor searches each point once.
+
+## How to read the run summary
+
+Open **Run summary and search coverage** in the Output tab or read the `OUTPUT` record in the default key-value store. Check `candidatesChecked`, `savedCount`, `partial` and `stopReasons` before importing a run into a report.
+
+| Outcome | What happened |
+| --- | --- |
+| `limit_reached` | The dataset contains the requested number of unique restaurants. |
+| `source_end` | The available listings ended before the requested maximum. |
+| `no_matches` | The Actor checked real listings and none matched your filters. Clear localities or set `cuisines` to `[]` for a broader search. No restaurant event is charged. The start fee still applies. |
+| `partial` | Use the saved rows as incomplete coverage. See `stopReasons` and, for a failed request, `failedPage` for the city, page and reason. |
+| `spending_limit` | The remaining spending cap could not cover another restaurant. |
+| `source_error` or `time_limit` | The run failed before saving a restaurant. Check the source status and proxy settings. |
+
+The Actor checks at most eight pages per city. A repeated page, repeated offset, page limit or time limit can leave coverage incomplete even when the filters match nothing. A narrow search does not establish that a restaurant is unavailable across a city.
 
 ## Output dataset
 
@@ -105,12 +122,9 @@ Tiny test input:
 
 ## Notes
 
-- The configured default is 256 MB for the HTTP-only collector (previously 4096 MB). Explicit higher-memory runs remain supported. Local regression checks are not proof of cloud memory usage or profit; validate representative cloud runs before relying on this setting at scale.
-
-- Each row includes `searchCoordinates`, `locationMethod`, `localityFilterMode`, `currency`, and the source's `deliveryTimeText`. Searches use a fixed city-center coordinate. A locality is a text filter, not a selected delivery address or proof of serviceability.
-- Unknown vegetarian/open status is `null`, not `false`. Cost for two is a listing estimate, not a checkout total.
-- The run's `OUTPUT` key reports pages fetched, saved rows and stop reasons. Pagination is bounded to eight pages per city and checks for repeated pages/offsets; this is not exhaustive city coverage.
-
+- The HTTP collector defaults to 256 MB of memory.
+- Each row includes `searchCoordinates`, `locationMethod`, `localityFilterMode`, `currency` and the source's `deliveryTimeText`. Searches use a fixed city-center coordinate. Locality filters leave the delivery address unchanged.
+- Unknown vegetarian and open status values are `null`. Cost for two is a listing estimate.
 - Swiggy pages can vary by city, locality, and region.
 - Some fields may be `null` when Swiggy does not show them on the listing page.
 - India residential proxies are recommended for reliable regional access.

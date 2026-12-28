@@ -6,6 +6,9 @@ import { normalizeInput } from './input.js';
 
 test('aliases use the same coordinates and unknown cities fail before a request', () => {
   assert.deepEqual(getCityLocation('Bengaluru'), getCityLocation('Bangalore'));
+  assert.deepEqual(getCityLocation(' New-Delhi '), getCityLocation('Delhi'));
+  assert.deepEqual(getCityLocation('Bombay'), getCityLocation('Mumbai'));
+  assert.throws(() => getCityLocation('constructor'), /Unsupported/);
   assert.throws(() => getCityLocation('typo'), /Unsupported/);
   assert.match(buildListUrl('Bangalore', 'next', 'RATING'), /offset=next/);
 });
@@ -36,7 +39,24 @@ test('reject invalid direct API inputs rather than silently producing empty data
   assert.throws(() => normalizeInput({ cities: [4] } as any));
   assert.throws(() => normalizeInput({ cities: [], sortBy: 'wrong' } as any));
 });
-test('HTTP JSON errors retry within a bounded attempt count', async () => {
+test('nested cards preserve matching Swiggy links and exclude promotions, foreign links and broken IDs', () => {
+  const rows: any[] = [];
+  const card = (id: string, link: string) => ({ info: { id, name: 'Cafe', cuisines: [null, 'Bakery'] }, cta: { link } });
+  collectRestaurants({ cards: [{ card: { card: { gridElements: { infoWithStyle: { restaurants: [
+    { info: { id: '1', name: 'Deals' } },
+    card('2', '/city/mumbai/cafe-rest2?utm=bad'),
+    card('3', 'https://other.example/city/mumbai/cafe-rest3'),
+    card('4', '/city/mumbai/cafe-rest44'),
+    card('bad', '/city/mumbai/cafe-restbad'),
+  ] } } } } }] }, rows, new Set());
+  assert.deepEqual(rows.map((item) => item.id), ['2', '3', '4']);
+  assert.deepEqual(rows[0].cuisines, ['Bakery']);
+  assert.equal(toRecord(rows[0], { cuisines: [] }, 'Mumbai', null, 1).restaurantUrl, 'https://www.swiggy.com/city/mumbai/cafe-rest2');
+  assert.equal(rows[1].listingUrl, undefined);
+  assert.equal(rows[2].listingUrl, undefined);
+});
+
+test('retry incomplete responses once and reject invalid listing shapes immediately', async () => {
   const original = getGlobalDispatcher();
   const agent = new MockAgent();
   agent.disableNetConnect();
@@ -46,8 +66,12 @@ test('HTTP JSON errors retry within a bounded attempt count', async () => {
     pool.intercept({ path: '/fixture' }).reply(200, 'not-json');
     pool.intercept({ path: '/fixture' }).reply(200, { data: { cards: [] } });
     assert.deepEqual(await fetchSwiggyJson('https://www.swiggy.com/fixture'), { data: { cards: [] } });
-    pool.intercept({ path: '/bad' }).reply(200, {}).times(2);
+    pool.intercept({ path: '/bad' }).reply(200, {});
     await assert.rejects(fetchSwiggyJson('https://www.swiggy.com/bad'), /recognizable/);
+    pool.intercept({ path: '/oversized' }).reply(200, 'X'.repeat(6 * 1024 * 1024 + 1));
+    await assert.rejects(fetchSwiggyJson('https://www.swiggy.com/oversized'), /6 MiB/);
+    await assert.rejects(fetchSwiggyJson('https://www.swiggy.com/late', undefined, 1), /time limit/);
+    await assert.rejects(fetchSwiggyJson('https://www.swiggy.com/no-proxy', { newUrl: () => undefined }), /proxy/);
     agent.assertNoPendingInterceptors();
   } finally {
     setGlobalDispatcher(original);

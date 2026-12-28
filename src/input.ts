@@ -6,11 +6,7 @@ export interface NormalizedActorInput {
   cuisines: string[];
   sortBy: NonNullable<ActorInput['sortBy']>;
   maxResults: number;
-  proxyConfiguration: {
-    useApifyProxy: boolean;
-    apifyProxyGroups: string[];
-    apifyProxyCountry: string;
-  };
+  proxyConfiguration: NonNullable<ActorInput['proxyConfiguration']> & { useApifyProxy: boolean };
 }
 
 const DEFAULT_PROXY = {
@@ -24,6 +20,25 @@ function cleanList(values: string[] | undefined): string[] {
     throw new Error('Search fields must be arrays of strings.');
   }
   return [...new Set((values ?? []).map((value) => value.trim()).filter(Boolean))];
+}
+
+function normalizeProxy(proxy: ActorInput['proxyConfiguration']): NormalizedActorInput['proxyConfiguration'] {
+  if (proxy == null) return { ...DEFAULT_PROXY };
+  if (typeof proxy !== 'object' || Array.isArray(proxy) ||
+      (proxy.useApifyProxy !== undefined && typeof proxy.useApifyProxy !== 'boolean')) {
+    throw new Error('Invalid proxy configuration.');
+  }
+  const { proxyUrls, ...options } = proxy;
+  if (proxyUrls !== undefined && (!Array.isArray(proxyUrls) ||
+      proxyUrls.some((url) => typeof url !== 'string' || !/^https?:\/\/\S+$/i.test(url)))) {
+    throw new Error('Provide a list of HTTP or HTTPS proxy URLs.');
+  }
+  if (proxyUrls?.length) {
+    if (options.useApifyProxy) throw new Error('Select either custom proxies or Apify Proxy.');
+    return { useApifyProxy: false, proxyUrls };
+  }
+  if (options.useApifyProxy === false) return { useApifyProxy: false };
+  return { ...DEFAULT_PROXY, ...options };
 }
 
 export function normalizeInput(input: ActorInput | null): NormalizedActorInput {
@@ -42,9 +57,6 @@ export function normalizeInput(input: ActorInput | null): NormalizedActorInput {
     cuisines,
     sortBy: input?.sortBy ?? 'RELEVANCE',
     maxResults: Math.min(Math.max(input?.maxResults ?? 1, 1), 300),
-    proxyConfiguration: {
-      ...DEFAULT_PROXY,
-      ...input?.proxyConfiguration,
-    },
+    proxyConfiguration: normalizeProxy(input?.proxyConfiguration),
   };
 }

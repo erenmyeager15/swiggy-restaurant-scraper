@@ -28,6 +28,14 @@ const SORT_MAP: Record<string, string> = {
   COST_HIGH_TO_LOW: 'COST_FOR_TWO_H2L',
 };
 
+const CITY_ALIASES: Record<string, string> = {
+  'new delhi': 'delhi',
+  bombay: 'mumbai',
+  calcutta: 'kolkata',
+  madras: 'chennai',
+  cochin: 'kochi',
+};
+
 export function normalizeText(value: unknown): string | null {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text || null;
@@ -42,16 +50,16 @@ function cityKey(city: string): string {
 }
 
 export function getCityLocation(city: string): { lat: number; lng: number; label: string } {
-  const key = cityKey(city);
-  const location = CITY_COORDS[key];
-  if (!location) {
+  const name = cityKey(city);
+  const key = Object.hasOwn(CITY_ALIASES, name) ? CITY_ALIASES[name] : name;
+  if (!Object.hasOwn(CITY_COORDS, key)) {
     const supportedCities = Object.values(CITY_COORDS)
       .map((entry) => entry.label)
       .filter((label, index, labels) => labels.indexOf(label) === index)
       .join(', ');
     throw new Error(`Unsupported Swiggy city "${city}". Use one of: ${supportedCities}.`);
   }
-  return location;
+  return CITY_COORDS[key];
 }
 
 function parseCount(value: unknown): number | null {
@@ -82,15 +90,45 @@ function imageUrl(cloudinaryImageId: unknown): string | null {
 }
 
 function restaurantUrl(info: SwiggyRestaurantInfo): string {
+  if (info.listingUrl) return info.listingUrl;
   const slug = normalizeText(info.slug) ?? normalizeText(info.name)?.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') ?? 'restaurant';
   return `https://www.swiggy.com/restaurants/${slug}-${info.id}`;
+}
+
+function listingUrl(link: unknown, id: string): string | undefined {
+  if (typeof link !== 'string') return;
+  let address: URL;
+  try {
+    address = new URL(link, 'https://www.swiggy.com');
+  } catch {
+    return;
+  }
+  if (address.origin !== 'https://www.swiggy.com' || address.username || address.password) return;
+  const path = address.pathname.replace(/\/$/, '');
+  if (!/^\/(city|restaurants)\//.test(path) || !(path.endsWith('-rest' + id) || path.endsWith('-' + id))) return;
+  return address.origin + path;
+}
+
+function restaurantFromCard(card: Record<string, unknown>): SwiggyRestaurantInfo | undefined {
+  const info = card.info as SwiggyRestaurantInfo | undefined;
+  if (!info || typeof info.name !== 'string' || !info.name.trim()) return;
+  if (typeof info.id !== 'string' && typeof info.id !== 'number') return;
+  const id = String(info.id).trim();
+  if (!/^[1-9]\d*$/.test(id)) return;
+  const link = listingUrl((card.cta as { link?: unknown } | undefined)?.link, id);
+  const cuisines = Array.isArray(info.cuisines)
+    ? info.cuisines.filter((item) => typeof item === 'string' && item.trim())
+    : [];
+  // Promotional tiles also have info.id and info.name.
+  if (!link && !cuisines.length && !info.costForTwo && !info.areaName && !info.locality && !info.sla?.slaString) return;
+  return { ...info, id, cuisines, listingUrl: link };
 }
 
 export function collectRestaurants(node: unknown, output: SwiggyRestaurantInfo[], seen: Set<string>): void {
   if (!node || typeof node !== 'object') return;
   const obj = node as Record<string, unknown>;
-  const info = obj.info as SwiggyRestaurantInfo | undefined;
-  if (info?.id && info.name && !seen.has(String(info.id))) {
+  const info = restaurantFromCard(obj);
+  if (info && !seen.has(String(info.id))) {
     seen.add(String(info.id));
     output.push(info);
   }
@@ -152,45 +190,101 @@ export function buildListUrl(city: string, offset: string | null, sortBy: string
   return url.toString();
 }
 
+export class ListingError extends Error {
+  constructor(readonly code: string, message: string, readonly retryable = false) {
+    super(message);
+  }
+}
+
+async function readListing(response: Awaited<ReturnType<typeof undiciFetch>>): Promise<Record<string, unknown>> {
+  if (!response.ok) {
+    await response.body?.cancel();
+    const status = response.status;
+    throw new ListingError(
+      'http_' + status,
+      'Swiggy returned HTTP ' + status + '.',
+      status === 408 || [500, 502, 503, 504].includes(status),
+    );
+  }
+
+  // Bound decoded bytes, including compressed and chunked responses, before parsing.
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (response.body) {
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > 6 * 1024 * 1024) {
+        throw new ListingError('response_too_large', 'Swiggy listing exceeded the 6 MiB response limit.');
+      }
+      chunks.push(chunk);
+    }
+  }
+  const text = Buffer.concat(chunks, size).toString('utf8').trim();
+  if (text.startsWith('<')) {
+    throw new ListingError('unexpected_html', 'Swiggy returned an HTML page instead of listing data.');
+  }
+
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new ListingError('invalid_json', 'Swiggy returned incomplete or invalid JSON.', true);
+  }
+  if (json?.statusCode != null && Number(json.statusCode) !== 0) {
+    throw new ListingError('source_error', 'Swiggy reported an error instead of a restaurant listing.');
+  }
+  if (!json?.data || typeof json.data !== 'object' || Array.isArray(json.data)) {
+    throw new ListingError('invalid_listing', 'Swiggy returned no recognizable listing data.');
+  }
+  return json;
+}
+
 export async function fetchSwiggyJson(
   url: string,
   proxyConfiguration?: { newUrl: () => string | undefined | Promise<string | undefined> },
+  deadline = Infinity,
 ): Promise<Record<string, unknown>> {
-  let lastError: Error | null = null;
-
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const proxyUrl = proxyConfiguration ? await proxyConfiguration.newUrl() : undefined;
-    const dispatcher = proxyUrl ? new ProxyAgent(proxyUrl) : undefined;
-
+  let dispatcher: ProxyAgent | undefined;
+  if (proxyConfiguration) {
     try {
-      const response = await undiciFetch(url, {
-        headers: {
-          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-          accept: 'application/json',
-          referer: 'https://www.swiggy.com/',
-          'accept-language': 'en-IN,en;q=0.9',
-        },
-        dispatcher,
-        signal: AbortSignal.timeout(20_000),
-      });
-
-      if (response.ok) {
-        const json = await response.json() as Record<string, unknown>;
-        if (!json?.data || typeof json.data !== 'object') throw new Error('Swiggy returned no recognizable listing data.');
-        return json;
-      }
-      await response.body?.cancel();
-      lastError = new Error(`Swiggy API returned ${response.status} for ${url}`);
-    } catch (error) {
-      lastError = error as Error;
-    } finally {
-      await dispatcher?.destroy();
+      const proxyUrl = await proxyConfiguration.newUrl();
+      if (!proxyUrl) throw new Error('Missing proxy URL.');
+      dispatcher = new ProxyAgent(proxyUrl);
+    } catch {
+      throw new ListingError('proxy_unavailable', 'The configured proxy did not provide a connection.');
     }
-
-    if (attempt < 2) await delay(500);
   }
-
-  throw lastError ?? new Error(`Swiggy API request failed for ${url}`);
+  try {
+    for (let attempt = 1; ; attempt++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new ListingError('time_limit', 'Reached the search time limit.');
+      try {
+        const response = await undiciFetch(url, {
+          headers: {
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+            accept: 'application/json',
+            referer: 'https://www.swiggy.com/',
+            'accept-language': 'en-IN,en;q=0.9',
+          },
+          dispatcher,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(Math.min(20_000, remaining)),
+        });
+        return await readListing(response);
+      } catch (error) {
+        const timeout = error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name);
+        const failure = error instanceof ListingError ? error : new ListingError(
+          timeout ? 'request_timeout' : 'connection_error',
+          timeout ? 'Swiggy listing request timed out.' : 'Could not complete the Swiggy listing request.',
+          true,
+        );
+        if (attempt >= 2 || !failure.retryable || deadline - Date.now() <= 500) throw failure;
+        await delay(500);
+      }
+    }
+  } finally {
+    await dispatcher?.destroy();
+  }
 }
 
 export function toRecord(info: SwiggyRestaurantInfo, input: Required<Pick<ActorInput, 'cuisines'>>, city: string, locality: string | null, position: number): RestaurantRecord {

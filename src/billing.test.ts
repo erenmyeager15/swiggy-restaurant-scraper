@@ -22,3 +22,13 @@ test('counts a free or non-monetized dataset push as saved', () => {
     eventChargeLimitReached: false,
   }), true);
 });
+
+test('paid saves must have a valid acknowledgement for exactly one event', () => {
+  const receipt = { chargedCount: 1, eventChargeLimitReached: false };
+  assert.equal(wasPushedRecordSaved(receipt, true), true);
+  assert.equal(wasPushedRecordSaved({ chargedCount: 0, eventChargeLimitReached: true }, true), false);
+  for (const chargedCount of [0, 2, -1, NaN]) {
+    assert.throws(() => wasPushedRecordSaved({ ...receipt, chargedCount }, true));
+  }
+  assert.throws(() => wasPushedRecordSaved({ chargedCount: 1 } as any, true));
+});

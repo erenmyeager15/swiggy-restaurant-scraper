@@ -15,6 +15,16 @@ test('uses a one-result, India residential default', () => {
   });
 });
 
+test('direct and custom connections do not inherit residential proxy options', () => {
+  const parse = (proxyConfiguration: any) => normalizeInput({ cities: [], proxyConfiguration }).proxyConfiguration;
+  assert.deepEqual(parse({ useApifyProxy: false, proxyUrls: [] }), { useApifyProxy: false });
+  const urls = ['http://proxy.example:8080'];
+  assert.deepEqual(parse({ proxyUrls: urls }), { useApifyProxy: false, proxyUrls: urls });
+  assert.throws(() => parse({ useApifyProxy: true, proxyUrls: urls }), /either custom/);
+  assert.throws(() => parse({ useApifyProxy: 'false' }), /Invalid proxy/);
+  assert.throws(() => parse({ proxyUrls: [''] }), /proxy URLs/);
+});
+
 test('cleans lists, clamps result limits, and completes partial proxy input', () => {
   const input = normalizeInput({
     cities: [' Mumbai ', ''],

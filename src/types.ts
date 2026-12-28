@@ -8,12 +8,14 @@ export interface ActorInput {
     useApifyProxy?: boolean;
     apifyProxyGroups?: string[];
     apifyProxyCountry?: string;
+    proxyUrls?: string[];
   };
 }
 
 export interface SwiggyRestaurantInfo {
   id: string | number;
   name?: string;
+  listingUrl?: string;
   slug?: string;
   cloudinaryImageId?: string;
   locality?: string;

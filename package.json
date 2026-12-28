@@ -12,18 +12,16 @@
     "test": "npm run build && node --test dist/input.test.js dist/billing.test.js dist/core.test.js && node scripts/runtime-test.mjs"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.15.0"
   },
   "dependencies": {
-    "apify": "^3.2.5",
-    "crawlee": "^3.11.0",
-    "playwright": "^1.50.0",
-    "undici": "^7.27.2"
+    "apify": "4.0.0",
+    "undici": "7.30.5"
   },
   "devDependencies": {
     "@apify/tsconfig": "^0.1.0",
     "@types/node": "^20.17.0",
     "tsx": "^4.7.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.9.3"
   }
 }

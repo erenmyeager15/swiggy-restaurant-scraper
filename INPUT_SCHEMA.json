@@ -6,7 +6,7 @@
   "properties": {
     "cities": {
       "title": "Cities",
-      "description": "Cities to scrape, for example Bangalore, Mumbai, Delhi, Pune, Hyderabad, Chennai, Kolkata, or Ahmedabad. Start with one city for tests.",
+      "description": "Use Bangalore (Bengaluru), Mumbai, Delhi (New Delhi), Delhi NCR, Gurgaon (Gurugram), Pune, Hyderabad, Chennai, Kolkata, Ahmedabad, Jaipur, Lucknow, Chandigarh or Kochi. Each search starts at a fixed city coordinate.",
       "type": "array",
       "editor": "stringList",
       "default": ["Bangalore"],
@@ -14,14 +14,14 @@
     },
     "localities": {
       "title": "Localities / Areas",
-      "description": "Optional areas within the city. Leave empty to search the city page for a lower-cost test.",
+      "description": "Filter city listings by area text. This does not change the delivery address. Leave empty for broader coverage.",
       "type": "array",
       "editor": "stringList",
       "default": []
     },
     "cuisines": {
       "title": "Cuisine filters",
-      "description": "Optional cuisine filters such as pizza, Chinese, North Indian, Italian, Biryani, or South Indian. Start with one cuisine for tests.",
+      "description": "Match any of these phrases in cuisine names or restaurant names. Clear this list to include all cuisines. If no listing matches, see the run summary.",
       "type": "array",
       "editor": "stringList",
       "default": ["pizza"]
