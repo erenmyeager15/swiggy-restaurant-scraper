@@ -49,7 +49,7 @@ export function normalizeInput(input: ActorInput | null): NormalizedActorInput {
     throw new Error('Unsupported sortBy.');
   }
   const cities = cleanList(input?.cities);
-  const cuisines = input?.cuisines === undefined ? ['pizza'] : cleanList(input.cuisines);
+  const cuisines = cleanList(input?.cuisines);
 
   return {
     cities: cities.length ? cities : ['Bangalore'],

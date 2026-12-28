@@ -1,7 +1,7 @@
 {
   "cities": ["Bangalore"],
   "localities": [],
-  "cuisines": ["pizza"],
+  "cuisines": [],
   "sortBy": "RELEVANCE",
   "maxResults": 1,
   "proxyConfiguration": {

@@ -12,7 +12,7 @@
   "categories": ["OTHER", "ECOMMERCE"],
   "categoriesVersion": "1.0.0",
   "exampleRunInput": {
-    "body": "{\"cities\":[\"Bangalore\"],\"localities\":[],\"cuisines\":[\"pizza\"],\"sortBy\":\"RELEVANCE\",\"maxResults\":1,\"proxyConfiguration\":{\"useApifyProxy\":true,\"apifyProxyGroups\":[\"RESIDENTIAL\"],\"apifyProxyCountry\":\"IN\"}}",
+    "body": "{\"cities\":[\"Bangalore\"],\"localities\":[],\"cuisines\":[],\"sortBy\":\"RELEVANCE\",\"maxResults\":1,\"proxyConfiguration\":{\"useApifyProxy\":true,\"apifyProxyGroups\":[\"RESIDENTIAL\"],\"apifyProxyCountry\":\"IN\"}}",
     "contentType": "application/json"
   },
   "pricingInfo": {

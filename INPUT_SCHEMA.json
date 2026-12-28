@@ -1,6 +1,6 @@
 {
   "title": "Swiggy Restaurant Scraper Input",
-  "description": "Collect public restaurant listing data from Swiggy by city, locality, and cuisine. For a low-cost first run, use one city, one cuisine, maxResults 1, and the recommended India residential proxy.",
+  "description": "Collect public Swiggy restaurant listings by city. Start with one restaurant and the India residential proxy. Leave cuisine and locality filters empty to see the first available listing.",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
@@ -24,7 +24,7 @@
       "description": "Match any of these phrases in cuisine names or restaurant names. Clear this list to include all cuisines. If no listing matches, see the run summary.",
       "type": "array",
       "editor": "stringList",
-      "default": ["pizza"]
+      "default": []
     },
     "sortBy": {
       "title": "Sort order",

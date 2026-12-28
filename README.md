@@ -2,7 +2,9 @@
 
 Scrape public Swiggy restaurant listing data by city, locality, and cuisine. This Actor collects restaurant names, cuisine types, ratings, rating counts, cost for two, delivery time, distance, visible offers, vegetarian status, locality, image URLs, and Swiggy restaurant URLs.
 
-For the first run, start with one city, one cuisine such as `pizza`, `maxResults` set to `1`, and the recommended India residential proxy enabled. Inspect that record, then increase the limit.
+Start with one restaurant in Bangalore and leave both filters empty. Inspect the first row before adding a cuisine or locality. Keep the recommended India residential proxy enabled.
+
+**Existing integrations** now receive all cuisines when they omit `cuisines`. To keep a pizza-only search, send `"cuisines": ["pizza"]`. Saved searches with explicit filters keep those filters.
 
 Use the results for restaurant market research, menu category comparisons, pricing analysis and competitor monitoring. The collector reads Swiggy listing JSON. It can retry a temporary network error or incomplete response once. It stops on HTTP 403, HTTP 429 or unexpected HTML.
 
@@ -30,7 +32,7 @@ Restaurant records are charged only when they are successfully saved. A small st
 Cost-control tips:
 
 - Start with one city, such as `Bangalore`.
-- Use one cuisine filter, such as `pizza`, `biryani`, or `Chinese`.
+- Leave cuisines empty for the first run. A narrow filter may require more pages.
 - Use `maxResults: 1` for the first run.
 - Leave localities empty unless you need a specific area.
 - Keep the recommended India residential proxy enabled for regional reliability.
@@ -45,7 +47,7 @@ Tiny test input:
 {
   "cities": ["Bangalore"],
   "localities": [],
-  "cuisines": ["pizza"],
+  "cuisines": [],
   "sortBy": "RELEVANCE",
   "maxResults": 1,
   "proxyConfiguration": {
@@ -60,7 +62,7 @@ Tiny test input:
 | --- | --- | --- | --- | --- |
 | `cities` | array | yes | `["Bangalore"]` | Search the listed cities in order until the combined limit is reached. |
 | `localities` | array | no | `[]` | Match any area phrase against the locality, area, slug or restaurant name. |
-| `cuisines` | array | no | `["pizza"]` | Match any cuisine phrase against cuisine labels or the restaurant name. Set this to `[]` for all cuisines. |
+| `cuisines` | array | no | `[]` | Match any cuisine phrase against cuisine labels or the restaurant name. The default includes all cuisines. |
 | `sortBy` | string | no | `RELEVANCE` | Preferred result sorting when Swiggy exposes sorting controls. |
 | `maxResults` | integer | no | `1` | Maximum unique restaurant records to save. Start with one result. |
 | `proxyConfiguration` | object | no | India residential | Proxy settings recommended for regional access. |
@@ -90,7 +92,7 @@ The Actor checks at most eight pages per city. A repeated page, repeated offset,
   "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/...",
   "searchCity": "Bangalore",
   "searchLocality": null,
-  "searchCuisine": "pizza",
+  "searchCuisine": null,
   "position": 1,
   "restaurantId": "10575",
   "restaurantName": "Pizza Hut",

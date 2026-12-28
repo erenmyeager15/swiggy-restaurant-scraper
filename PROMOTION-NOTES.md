@@ -7,7 +7,7 @@ Collect structured public Swiggy restaurant listings for food-delivery research,
 ## Best small demo
 
 - City: `Bangalore`
-- Cuisine: `pizza`
+- Leave the cuisine filter empty.
 - Maximum results: `1`
 - Proxy: Apify Residential, country `IN`
 
@@ -19,7 +19,7 @@ I published a Swiggy Restaurant Scraper on Apify for structured restaurant marke
 
 It collects public listing fields such as restaurant name, cuisines, ratings, rating count, cost for two, delivery estimate, visible offers, locality, image URL, and restaurant URL.
 
-The safest first run is intentionally small: Bangalore, pizza, one result, India residential proxy. Inspect the output, then scale the result limit.
+Try one restaurant in Bangalore with all cuisines and the India residential proxy. Inspect the output before increasing the limit.
 
 Useful for food-delivery research, local competitor analysis, and BI datasets.
 
@@ -27,12 +27,12 @@ Useful for food-delivery research, local competitor analysis, and BI datasets.
 
 I built an Apify Actor that turns public Swiggy restaurant listings into structured JSON/CSV data. It supports city, locality, cuisine, sorting, and result limits, with clean fields for ratings, cost for two, delivery time, offers, and URLs.
 
-For a low-cost check, run Bangalore + pizza + one result with an India residential proxy. Feedback on the schema and useful market-research fields is welcome.
+For a low-cost check, try one Bangalore restaurant with all cuisines and the India residential proxy. Feedback on the schema and useful market-research fields is welcome.
 
 ## Short video outline
 
 1. Open the Actor input.
-2. Select Bangalore and pizza.
+2. Select Bangalore and leave both filters empty.
 3. Set maximum results to one.
 4. Run with the India residential proxy.
 5. Show the dataset table and JSON export.

@@ -6,6 +6,11 @@ import { buildListUrl } from '../dist/core.js';
 
 const agent = new MockAgent();
 const manifest = JSON.parse(readFileSync(new URL('../.actor/actor.json', import.meta.url), 'utf8'));
+const schema = JSON.parse(readFileSync(new URL('../INPUT_SCHEMA.json', import.meta.url), 'utf8'));
+const starter = Object.fromEntries(Object.entries(schema.properties).map(([key, field]) => [key, field.prefill ?? field.default]));
+assert.deepEqual(JSON.parse(manifest.exampleRunInput.body), starter);
+assert.deepEqual(starter.cuisines, []);
+assert.deepEqual(starter.localities, []);
 assert.equal(manifest.defaultRunOptions.memoryMbytes, 256);
 assert.equal(manifest.minMemoryMbytes, 256);
 assert.equal(manifest.pricingInfo.pricingPerEvent.actorChargeEvents['restaurant-scraped'].eventPriceUsd, 0.003);
@@ -55,6 +60,27 @@ async function check({ input = {}, responses = [], capped = false, paid = true, 
 }
 
 try {
+  const noPizza = Array.from({ length: 26 }, (_, i) => ({ info: { id: String(100 + i), name: 'Cafe ' + i, cuisines: ['South Indian'] } }));
+  const starterCheck = await check({
+    input: { ...starter, proxyConfiguration: base.proxyConfiguration },
+    responses: [[null, 200, first(noPizza, 'next')]], saves: 1, expected: 'limit_reached',
+  });
+  assert.equal(starterCheck.rows[0].restaurantId, '100');
+  assert.equal(starterCheck.rows[0].searchCuisine, null);
+  const filtered = await check({
+    input: { cuisines: ['pizza'], maxResults: 1 },
+    responses: [[null, 200, first(noPizza, 'next')], ['next', 200, first(noPizza, 'next')]],
+    expected: 'no_matches',
+  });
+  assert.equal(filtered.summary.candidatesChecked, 26);
+  assert.equal(filtered.summary.partial, true);
+  assert.deepEqual(filtered.summary.stopReasons, ['repeated_page']);
+  const matching = await check({
+    input: { cuisines: ['pizza'], maxResults: 1 },
+    responses: [[null, 200, first([...noPizza, ...cards])]], saves: 1, expected: 'limit_reached',
+  });
+  assert.equal(matching.rows[0].restaurantName, 'Pizza A');
+  assert.equal(matching.rows[0].searchCuisine, 'pizza');
   const repeated = await check({
     input: { cities: ['Bangalore', 'Bengaluru'], localities: ['HSR', 'Whitefield'] },
     responses: [[null, 200, first(cards, 'next')], ['next', 200, first(cards, 'more')]],
